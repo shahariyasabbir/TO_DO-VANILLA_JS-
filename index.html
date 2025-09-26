@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Simple Todo (Vanilla JS)</title>
+  <style>
+    /* Minimal modern styling (no external libs) */
+    :root {
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+      --bg: #0f172a;
+      --card: #0b1220;
+      --muted: #9aa4bf;
+      --accent: #7c3aed;
+      --success: #22c55e;
+      --danger: #fb7185;
+    }
+    html,body { height:100%; margin:0; background:linear-gradient(180deg,#071029 0%,#071221 100%); color:#e6eef8; }
+    .wrap{
+      max-width:700px; margin:40px auto; padding:24px; background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01)); border-radius:12px; box-shadow:0 6px 30px rgba(2,6,23,0.6);
+      border:1px solid rgba(255,255,255,0.03);
+    }
+    h1{ margin:0 0 8px 0; font-size:22px; letter-spacing:0.4px; }
+    p.lead{ margin:0 0 20px 0; color:var(--muted); font-size:14px; }
+    .input-row { display:flex; gap:8px; margin-bottom:16px; }
+    input[type="text"]{
+      flex:1; padding:12px 14px; border-radius:10px; border:1px solid rgba(255,255,255,0.04); background:transparent; color:inherit; outline:none;
+    }
+    button{
+      padding:10px 14px; border-radius:10px; border:0; cursor:pointer; font-weight:600;
+    }
+    button.primary { background:var(--accent); color:white; }
+    button.ghost { background:transparent; color:var(--muted); border:1px solid rgba(255,255,255,0.03); }
+    .filters { display:flex; gap:8px; margin-bottom:12px; }
+    .filters button { padding:8px 10px; font-weight:600; font-size:13px; border-radius:8px; }
+    ul.todo-list { list-style:none; padding:0; margin:0; display:flex; flex-direction:column; gap:8px; }
+    li.todo {
+      display:flex; gap:10px; align-items:center; padding:10px; border-radius:10px; background:rgba(255,255,255,0.01);
+      border:1px solid rgba(255,255,255,0.02);
+    }
+    li.todo .text { flex:1; word-break:break-word; }
+    li.todo .text.completed { text-decoration:line-through; color:var(--muted); opacity:0.85; }
+    .actions { display:flex; gap:6px; }
+    .chip { font-size:12px; padding:6px 8px; border-radius:8px; cursor:pointer; border:1px solid rgba(255,255,255,0.03); background:transparent; color:var(--muted); }
+    .small { font-size:12px; padding:6px 8px; }
+    .count { color:var(--muted); font-size:13px; margin-top:12px; }
+    .empty { text-align:center; color:var(--muted); padding:20px 0; }
+    /* responsive */
+    @media (max-width:520px){
+      .wrap { margin:20px; padding:16px; }
+      h1{ font-size:18px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap" role="application" aria-label="Simple Todo App">
+    <h1>Todo App — Pure JavaScript</h1>
+    <p class="lead">Type a task and press Add. Works offline (localStorage). Quick, simple, no frameworks.</p>
+
+    <div class="input-row" aria-hidden="false">
+      <input id="todoInput" type="text" placeholder="Enter a new task..." aria-label="New todo" />
+      <button id="addBtn" class="primary">Add</button>
+      <button id="clearAll" class="ghost">Clear All</button>
+    </div>
+
+    <div class="filters" role="tablist" aria-label="Filters">
+      <button class="chip" data-filter="all" aria-pressed="true">All</button>
+      <button class="chip" data-filter="active">Active</button>
+      <button class="chip" data-filter="completed">Completed</button>
+    </div>
+
+    <ul id="todoList" class="todo-list" aria-live="polite"></ul>
+    <div id="emptyState" class="empty">No todos yet — add your first task!</div>
+
+    <div class="count" id="count">0 items</div>
+  </div>
+
+  <script>
+    // Simple Todo app in vanilla JS
+    // Features:
+    // - add, edit, delete
+    // - toggle complete
+    // - filter (all/active/completed)
+    // - localStorage persistence
+    // - minimal accessibility touches
+
+    (function(){
+      const SELECTORS = {
+        todoInput: document.getElementById('todoInput'),
+        addBtn: document.getElementById('addBtn'),
+        todoList: document.getElementById('todoList'),
+        filters: document.querySelectorAll('.filters .chip'),
+        clearAll: document.getElementById('clearAll'),
+        emptyState: document.getElementById('emptyState'),
+        count: document.getElementById('count')
+      };
+
+      const STORAGE_KEY = 'vanilla_todos_v1';
+
+      // App state
+      let todos = []; // { id: number, text: string, done: boolean }
+      let currentFilter = 'all';
+      let editId = null; // if editing
+
+      // Helpers
+      const save = () => localStorage.setItem(STORAGE_KEY, JSON.stringify(todos));
+      const load = () => {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          todos = raw ? JSON.parse(raw) : [];
+        } catch(e) { todos = []; }
+      };
+      const uid = () => Date.now() + Math.floor(Math.random()*1000);
+
+      // Render
+      function render(){
+        // Apply filter
+        const filtered = todos.filter(t => {
+          if(currentFilter === 'all') return true;
+          if(currentFilter === 'active') return !t.done;
+          if(currentFilter === 'completed') return t.done;
+        });
+
+        SELECTORS.todoList.innerHTML = '';
+        if(filtered.length === 0){
+          SELECTORS.emptyState.style.display = 'block';
+        } else {
+          SELECTORS.emptyState.style.display = 'none';
+        }
+
+        filtered.forEach(todo => {
+          const li = document.createElement('li');
+          li.className = 'todo';
+          li.dataset.id = todo.id;
+
+          // checkbox
+          const checkbox = document.createElement('input');
+          checkbox.type = 'checkbox';
+          checkbox.checked = todo.done;
+          checkbox.setAttribute('aria-label', 'Toggle complete');
+          checkbox.addEventListener('change', () => toggleDone(todo.id));
+
+          // text element (editable)
+          const text = document.createElement('div');
+          text.className = 'text' + (todo.done ? ' completed' : '');
+          text.textContent = todo.text;
+          text.title = 'Double-click to edit';
+
+          // double click to edit
+          text.addEventListener('dblclick', () => startEdit(todo.id));
+
+          // actions
+          const actions = document.createElement('div');
+          actions.className = 'actions';
+
+          // edit btn
+          const editBtn = document.createElement('button');
+          editBtn.className = 'chip small';
+          editBtn.textContent = 'Edit';
+          editBtn.addEventListener('click', () => startEdit(todo.id));
+
+          // delete btn
+          const delBtn = document.createElement('button');
+          delBtn.className = 'chip small';
+          delBtn.textContent = 'Delete';
+          delBtn.addEventListener('click', () => removeTodo(todo.id));
+
+          actions.appendChild(editBtn);
+          actions.appendChild(delBtn);
+
+          li.appendChild(checkbox);
+          li.appendChild(text);
+          li.appendChild(actions);
+
+          SELECTORS.todoList.appendChild(li);
+        });
+
+        SELECTORS.count.textContent = `${todos.length} item${todos.length !== 1 ? 's' : ''}`;
+      }
+
+      // CRUD operations
+      function addTodo(text){
+        if(!text || !text.trim()) return;
+        todos.unshift({ id: uid(), text: text.trim(), done: false });
+        save();
+        render();
+      }
+
+      function removeTodo(id){
+        todos = todos.filter(t => t.id !== id);
+        if(editId === id) cancelEdit();
+        save();
+        render();
+      }
+
+      function toggleDone(id){
+        todos = todos.map(t => t.id === id ? { ...t, done: !t.done } : t);
+        save();
+        render();
+      }
+
+      function startEdit(id){
+        const t = todos.find(x => x.id === id);
+        if(!t) return;
+        editId = id;
+        SELECTORS.todoInput.value = t.text;
+        SELECTORS.addBtn.textContent = 'Save';
+        SELECTORS.todoInput.focus();
+      }
+
+      function cancelEdit(){
+        editId = null;
+        SELECTORS.todoInput.value = '';
+        SELECTORS.addBtn.textContent = 'Add';
+      }
+
+      function commitEdit(){
+        const newText = SELECTORS.todoInput.value;
+        if(!newText || !newText.trim()){
+          // if empty on save -> cancel edit
+          cancelEdit();
+          return;
+        }
+        todos = todos.map(t => t.id === editId ? { ...t, text: newText.trim() } : t);
+        save();
+        cancelEdit();
+        render();
+      }
+
+      function clearAll(){
+        if(!confirm('Clear all todos?')) return;
+        todos = [];
+        save();
+        render();
+      }
+
+      // Events
+      SELECTORS.addBtn.addEventListener('click', () => {
+        if(editId) commitEdit();
+        else addTodo(SELECTORS.todoInput.value);
+        if(!editId) SELECTORS.todoInput.value = '';
+      });
+
+      SELECTORS.todoInput.addEventListener('keydown', (e) => {
+        if(e.key === 'Enter'){
+          if(editId) commitEdit();
+          else addTodo(SELECTORS.todoInput.value);
+          if(!editId) SELECTORS.todoInput.value = '';
+        } else if(e.key === 'Escape'){
+          cancelEdit();
+        }
+      });
+
+      SELECTORS.filters.forEach(btn => {
+        btn.addEventListener('click', () => {
+          SELECTORS.filters.forEach(b => b.setAttribute('aria-pressed','false'));
+          btn.setAttribute('aria-pressed','true');
+          currentFilter = btn.dataset.filter;
+          render();
+        });
+      });
+
+      SELECTORS.clearAll.addEventListener('click', clearAll);
+
+      // init
+      load();
+      render();
+
+      // expose small helper for console debugging (optional)
+      window.__vanillaTodos = {
+        get: () => todos,
+        add: addTodo,
+        remove: removeTodo,
+        toggle: toggleDone,
+        clear: () => { todos = []; save(); render(); }
+      };
+
+    })();
+  </script>
+</body>
+</html>
